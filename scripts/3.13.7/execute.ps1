@@ -1,0 +1,1 @@
+python -X int_max_str_digits=0 Main.py

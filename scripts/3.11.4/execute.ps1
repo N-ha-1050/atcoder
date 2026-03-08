@@ -1,0 +1,1 @@
+$input | python Main.py
