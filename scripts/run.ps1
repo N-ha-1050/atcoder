@@ -8,6 +8,10 @@ param (
     [string]$OutFile = "",
 
     [Parameter(Mandatory = $false)]
+    [Alias("ans", "a")]
+    [string]$AnsFile = "",
+
+    [Parameter(Mandatory = $false)]
     [Alias("use-default-in", "di")]
     [switch]$UseDefaultInFile = $false,
 
@@ -18,6 +22,10 @@ param (
     [Parameter(Mandatory = $false)]
     [Alias("out-dir", "od")]
     [string]$OutDirectory = "",
+
+    [Parameter(Mandatory = $false)]
+    [Alias("ans-dir", "ad")]
+    [string]$AnsDirectory = "",
 
     [Parameter(Mandatory = $false)]
     [Alias("use-default-in-dir", "did")]
@@ -35,11 +43,17 @@ param (
 
 Write-Host "Start to Run"
 
-# 設定と仮想環境のアクティベート
+# モジュールのインポート
+Import-Module (Join-Path $PSScriptRoot "config.ps1")
+Import-Module (Join-Path $PSScriptRoot "modules" "TmpDir")
+Import-Module (Join-Path $PSScriptRoot "modules" "Venv")
+
+# 設定
 $ErrorActionPreference = "Stop"
 $initialLocation = Get-Location
-Import-Module (Join-Path $PSScriptRoot "config.ps1")
-& (Join-Path $initialLocation ".venv-$Env:AC_CPYTHON_VERSION" "Scripts" "Activate.ps1")
+
+# 仮想環境のアクティベート
+Enable-Venv $initialLocation
 
 # targetPath の生成
 $targetPath = Join-Path $initialLocation @Paths
@@ -49,11 +63,13 @@ if (-not (Test-Path $targetMainFilePath -PathType Leaf)) {
     exit 1
 }
 
-# 入力ファイルと出力ファイル
+# 入力ファイルと出力ファイルと正解ファイル
 $existInFileParam = $InFile -ne ""
 $existOutFileParam = $OutFile -ne ""
+$existAnsFileParam = $AnsFile -ne ""
 $existInDirectoryParam = $InDirectory -ne ""
 $existOutDirectoryParam = $OutDirectory -ne ""
+$existAnsDirectoryParam = $AnsDirectory -ne ""
 
 $inFilePath = if ($existInFileParam) { $InFile } elseif ($UseDefaultInFile) { Join-Path $targetPath "in.txt" } else { "" }
 $inDirectoryPath = if ($existInDirectoryParam) { $InDirectory } elseif ($UseDefaultInDirectory) { Join-Path $targetPath "in" } else { "" }
@@ -73,14 +89,19 @@ if (($inDirectoryPath -ne "") -and (-not (Test-Path $inDirectoryPath -PathType C
 }
 
 $outFilePath = ""
+$ansFilePath = ""
 $outDirectoryPath = ""
+$ansDirectoryPath = ""
+
 
 if ($inFilePath -ne "") {
     $outFilePath = if ($existOutFileParam) { $OutFile } else { Join-Path $targetPath "out.txt" }
+    $ansFilePath = if ($existAnsFileParam) { $AnsFile } else { Join-Path $targetPath "ans.txt" }
 }
 
 if ($inDirectoryPath -ne "") {
     $outDirectoryPath = if ($existOutDirectoryParam) { $OutDirectory } else { Join-Path $targetPath "out" }
+    $ansDirectoryPath = if ($existAnsDirectoryParam) { $AnsDirectory } else { Join-Path $targetPath "ans" }
 
     if (-not (Test-Path $outDirectoryPath -PathType Container)) {
         New-Item -Path $outDirectoryPath -ItemType Directory
@@ -88,8 +109,7 @@ if ($inDirectoryPath -ne "") {
 }
 
 # 一時ディレクトリの作成
-$tmpPath = Join-Path $initialLocation "tmp_$(New-Guid)"
-New-Item -Path $tmpPath -ItemType Directory
+$tmpPath = New-TmpDir $initialLocation
 Set-Location $tmpPath
 
 try {
@@ -116,6 +136,28 @@ try {
         # ファイルの場合
         $time = Measure-Command {cmd /c "powershell -ExecutionPolicy RemoteSigned -File $executeScriptPath < $inFilePath > $outFilePath"}
         Write-Host ("実行時間: {0:f2} ms" -f $time.TotalMilliseconds)
+
+        if (Test-Path $ansFilePath -PathType Leaf) {
+            $objects = @{
+                ReferenceObject = (Get-Content -Path $ansFilePath)
+                DifferenceObject = (Get-Content -Path $outFilePath)
+            }
+            $compareResult = Compare-Object @objects
+            if ($compareResult) {
+                Write-Host "WA"
+                $compareResult | ForEach-Object {
+                    if ($_.SideIndicator -eq "<=") {
+                        Write-Host ("  {0} (Expected)" -f $_.InputObject) -ForegroundColor Green
+                    } elseif ($_.SideIndicator -eq "=>") {
+                        Write-Host ("  {0} (Actual)" -f $_.InputObject) -ForegroundColor Red
+                    }
+                }
+            } else {
+                Write-Host "AC"
+            }
+        } else {
+            Write-Host "正解ファイルが見つからないためチェックをスキップします: $ansFilePath"
+        }
     }
     if ($inDirectoryPath -ne "") {
         # ディレクトリの場合
@@ -126,6 +168,29 @@ try {
             $time = Measure-Command {cmd /c "powershell -ExecutionPolicy RemoteSigned -File $Using:executeScriptPath < $inFile > $outFile"}
             $ms = $time.TotalMilliseconds
             Write-Host ("実行時間 ($($_.Name)):`t{0:f2} ms" -f $ms)
+
+            $ansFile = Join-Path $Using:ansDirectoryPath $_.Name
+            if (Test-Path $ansFile -PathType Leaf) {
+                $objects = @{
+                    ReferenceObject = (Get-Content -Path $ansFile)
+                    DifferenceObject = (Get-Content -Path $outFile)
+                }
+                $compareResult = Compare-Object @objects
+                if ($compareResult) {
+                    Write-Host "WA ($($_.Name))"
+                    $compareResult | ForEach-Object {
+                        if ($_.SideIndicator -eq "<=") {
+                            Write-Host ("  {0} (Expected)" -f $_.InputObject) -ForegroundColor Green
+                        } elseif ($_.SideIndicator -eq "=>") {
+                            Write-Host ("  {0} (Actual)" -f $_.InputObject) -ForegroundColor Red
+                        }
+                    }
+                } else {
+                    Write-Host "AC ($($_.Name))"
+                }
+            } else {
+                Write-Host "正解ファイルが見つからないためチェックをスキップします: $ansFile"
+            }
             return @{FileName = $_.Name; TimeMs = $ms}
         } -ThrottleLimit 10
 
@@ -137,11 +202,8 @@ try {
 
     # クリーンアップ
     Set-Location $initialLocation
-    if (Test-Path $tmpPath -PathType Container) {
-        Remove-Item -Recurse -Force $tmpPath
-    }
-
-    deactivate
+    Remove-TmpDir $tmpPath
+    Disable-Venv
 }
 
 Write-Host "Finish to Run"
