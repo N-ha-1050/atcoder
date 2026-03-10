@@ -218,6 +218,7 @@ __marimo__/
 # Custom
 .venv-*/
 test/
+practice/
 abc*/
 arc*/
 agc*/
@@ -229,3 +230,5 @@ scripts/3.8.2/AtCoder 2019_7 Language Update - 最終版.csv
 scripts/3.13.7/082-3-13_cpython.toml
 tmp_*/
 !scripts/modules/Venv/
+.tmp_*/
+atcoder_session.xml

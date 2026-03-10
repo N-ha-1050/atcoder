@@ -21,7 +21,7 @@ if (-not (Test-Path $targetPath -PathType Container)) {
     exit 1
 }
 
-$samples = Invoke-ACSample @Paths
+$samples = Invoke-ACSample -BasePath $initialLocation @Paths
 
 $inDirectoryPath = Join-Path $targetPath "in"
 if (-not (Test-Path $inDirectoryPath -PathType Container)) {

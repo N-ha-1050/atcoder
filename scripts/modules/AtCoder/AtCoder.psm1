@@ -7,32 +7,64 @@ function Get-ACProblemUrl {
     $contestId = $Paths[0]
     $problemId = $Paths[1]
 
-    $contestUrl = "https://atcoder.jp/contests/$($contestId)/tasks/$($contestId)_$($problemId)"
+    $contestUrl = "https://atcoder.jp/contests/$($contestId)/tasks/$($contestId)_$($problemId)?lang=en"
     return $contestUrl
 }
 
 function Invoke-ACProblemRequest {
     param (
+        [Parameter(Mandatory = $false)]
+        [string]$BasePath = "",
+
         [Parameter(ValueFromRemainingArguments = $true, Mandatory = $true, Position=0)]
         [string[]]$Paths
     )
 
     $problemUrl = Get-ACProblemUrl @Paths
-    $response = Invoke-WebRequest -Uri $problemUrl -UseBasicParsing
+
+    $session = if ($BasePath -ne "") {
+        $sessionFilePath = Join-Path $BasePath "atcoder_session.xml"
+        if (-not (Test-Path $sessionFilePath -PathType Leaf)) {
+            Write-Warning "セッションファイルが見つかりません: $sessionFilePath"
+            $null
+        }
+        $savedCookies = Import-Clixml -Path $sessionFilePath
+        $session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+        $savedCookies | ForEach-Object {
+            try {
+                $cookie = New-Object System.Net.Cookie($_.Name, $_.Value, $_.Path, $_.Domain)
+                $session.Cookies.Add($cookie)
+            } catch {
+                Write-Warning "Cookie の復元に失敗しました: $($_.Name)"
+            }
+        }
+        $session
+    } else {
+        $null
+    }
+
+    $response = if ($null -ne $session) {
+        Invoke-WebRequest -Uri $problemUrl -UseBasicParsing -WebSession $session -ErrorAction Stop
+    } else {
+        Invoke-WebRequest -Uri $problemUrl -UseBasicParsing -ErrorAction Stop
+    }
     return $response
 }
 
 function Invoke-ACSample {
     param (
+        [Parameter(Mandatory = $false)]
+        [string]$BasePath = "",
+
         [Parameter(ValueFromRemainingArguments = $true, Mandatory = $true, Position=0)]
         [string[]]$Paths
     )
 
-    $response = Invoke-ACProblemRequest @Paths
+    $response = Invoke-ACProblemRequest -BasePath $BasePath @Paths
     $html = $response.Content
 
-    $inputPattern  = "(?s)<h3>Sample Input (\d+)</h3>\s*<pre>(.*?)</pre>"
-    $outputPattern = "(?s)<h3>Sample Output (\d+)</h3>\s*<pre>(.*?)</pre>"
+    $inputPattern  = "(?s)<h3>(?:Sample Input|Input Example) #?(\d+)</h3>\s*<pre>(.*?)</pre>"
+    $outputPattern = "(?s)<h3>(?:Sample Output|Output Example) #?(\d+)</h3>\s*<pre>(.*?)</pre>"
 
     $inputs = @{}
     $outputs = @{}
