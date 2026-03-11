@@ -231,4 +231,4 @@ scripts/3.13.7/082-3-13_cpython.toml
 tmp_*/
 !scripts/modules/Venv/
 .tmp_*/
-atcoder_session.xml
+.atcoder_session.xml
