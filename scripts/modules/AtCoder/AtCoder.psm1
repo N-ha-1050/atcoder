@@ -4,14 +4,19 @@ function Get-ACProblemUrl {
         [string[]]$Paths,
 
         [Parameter(Mandatory = $false)]
-        [switch]$ForceEn = $false
+        [string]$Lang = ""
     )
 
     $contestId = $Paths[0]
     $problemId = $Paths[1]
 
-    $searchParam = if ($ForceEn) { "?lang=en" } else { "" }
-    $contestUrl = "https://atcoder.jp/contests/$($contestId)/tasks/$($contestId)_$($problemId)" + $searchParam
+    $searchParam = ""
+    if ($Lang -eq "en") {
+        $searchParam = "?lang=en"
+    } elseif ($Lang -eq "ja") {
+        $searchParam = "?lang=ja"
+    }
+    $contestUrl = "https://atcoder.jp/contests/$($contestId)/tasks/$($contestId)_$($problemId)$($searchParam)"
     return $contestUrl
 }
 
@@ -73,9 +78,7 @@ function Invoke-ACSample {
         [string[]]$Paths
     )
 
-    
-
-    $problemUrl = Get-ACProblemUrl @Paths -ForceEn
+    $problemUrl = Get-ACProblemUrl @Paths -Lang "en"
     $response = Invoke-ACRequest -Url $problemUrl -BasePath $BasePath
 
     $html = $response.Content
@@ -99,6 +102,48 @@ function Invoke-ACSample {
         $content = $_.Groups[2].Value.Trim()
         $outputs[$num] = $content
     }
+
+    if ($inputs.Count -ne 0 -and $outputs.Count -ne 0) {
+        return [PSCustomObject]@{
+            Inputs  = $inputs
+            Outputs = $outputs
+        }
+    }
+
+    # 日本語版で再試行
+    $problemUrl = Get-ACProblemUrl @Paths -Lang "ja"
+    $response = Invoke-ACRequest -Url $problemUrl -BasePath $BasePath
+
+    $html = $response.Content
+
+    $inputPattern  = "(?s)<h3>(?:入力例) ?(\d+)</h3>\s*<pre>(.*?)</pre>"
+    $outputPattern = "(?s)<h3>(?:出力例) ?(\d+)</h3>\s*<pre>(.*?)</pre>"
+
+    $inputs = @{}
+    $outputs = @{}
+
+    # インプットの抽出と格納
+    [regex]::Matches($html, $inputPattern) | ForEach-Object {
+        $num = $_.Groups[1].Value
+        $content = $_.Groups[2].Value.Trim()
+        $inputs[$num] = $content
+    }
+
+    # アウトプットの抽出と格納
+    [regex]::Matches($html, $outputPattern) | ForEach-Object {
+        $num = $_.Groups[1].Value
+        $content = $_.Groups[2].Value.Trim()
+        $outputs[$num] = $content
+    }
+
+    if ($inputs.Count -ne 0 -and $outputs.Count -ne 0) {
+        return [PSCustomObject]@{
+            Inputs  = $inputs
+            Outputs = $outputs
+        }
+    }
+
+    Write-Warning "サンプルケースの抽出に失敗しました。"
 
     return [PSCustomObject]@{
         Inputs  = $inputs

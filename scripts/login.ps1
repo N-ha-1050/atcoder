@@ -8,7 +8,7 @@ $initialLocation = Get-Location
 Import-Module (Join-Path $PSScriptRoot "modules" "AtCoder")
 
 # サンプル問題の取得
-$problemUrl = Get-ACProblemUrl "practice" "1" -ForceEn
+$problemUrl = Get-ACProblemUrl "practice" "1" -Lang "en"
 try {
     $response = Invoke-ACRequest -BasePath $initialLocation -Url $problemUrl
     if ($response.StatusCode -eq 200) {
